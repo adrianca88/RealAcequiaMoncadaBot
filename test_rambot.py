@@ -56,6 +56,12 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.check(bot, "B"), 0)
         self.assertEqual(self.check(bot, "C"), 1)
 
+    def test_state_stores_hash_instead_of_text(self):
+        self.check(self.bot, "SCHEDULE")
+        self.bot.handle(message("/start"))
+        self.assertEqual(self.new_bot().subscribers, {"7": rambot.digest("SCHEDULE")})
+        self.assertNotIn("SCHEDULE", self.state.read_text())
+
     def test_stop(self):
         self.bot.handle(message("/start@rambot"))
         self.bot.handle(message("/stop"))
@@ -71,6 +77,8 @@ class BotTest(unittest.TestCase):
         welcome, schedule = self.sent(self.bot)
         self.assertIn("Bienvenido", welcome)
         self.assertIn("https://github.com/x/y", welcome)
+        for call in self.bot.api.call_args_list:
+            self.assertEqual(call.kwargs["link_preview_options"], {"is_disabled": True})
         self.assertIn("A", schedule)
 
     def test_start_without_schedule_or_github(self):

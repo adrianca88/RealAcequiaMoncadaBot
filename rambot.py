@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import logging
@@ -37,7 +38,7 @@ COMMANDS = [
     {"command": "stop", "description": "Desactivar los avisos"},
 ]
 
-WELCOME = """👋 ¡Bienvenido a rambot!
+WELCOME = """👋 ¡Bienvenido a RealAcequiaMoncadaBot!
 
 Vigilo el turno de riego que publica la Real Acequia de Moncada en su web y te aviso cada vez que cambia.
 
@@ -46,7 +47,7 @@ NO_SCHEDULE = ("⏳ Ahora mismo no tengo el turno de riego porque no he podido l
             "Te lo enviaré en cuanto lo consiga.")
 GOODBYE = """🔕 Avisos desactivados
 
-Ya no recibirás mensajes cuando cambie el turno de riego y he borrado tu chat de la lista de suscritos.
+Ya no recibirás mensajes cuando cambie el turno de riego.
 
 Si quieres volver a recibirlos, pulsa Start y te enviaré el turno vigente."""
 
@@ -114,6 +115,10 @@ def parse_schedule(html: str) -> str:
     return text
 
 
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def fetch_schedule(url: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": "rambot/1.0"})
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -146,7 +151,7 @@ class Bot:
         self.github_url = github_url
         self.offset = 0
         self.current: str | None = None  # last schedule read from the website
-        # chat_id -> last schedule delivered to that chat (None if none yet)
+        # chat_id -> hash of the last schedule delivered to that chat (None if none yet)
         self.subscribers: dict[str, str | None] = {}
         if state_path.exists():
             state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -183,7 +188,8 @@ class Bot:
         try:
             for i in range(0, len(text), MAX_MESSAGE):
                 self.api("sendMessage", chat_id=int(chat_id),
-                         text=text[i:i + MAX_MESSAGE], **extra)
+                         text=text[i:i + MAX_MESSAGE],
+                         link_preview_options={"is_disabled": True}, **extra)
             return True
         except TelegramError as error:
             log.warning("Could not send to %s: %s", chat_id, error)
@@ -198,7 +204,7 @@ class Bot:
     def deliver(self, chat_id: str) -> None:
         text = f"💧 Turno de riego · Real Acequia de Moncada\n\n{self.current}\n\n{self.url}#turno"
         if self.send(chat_id, text):
-            self.subscribers[chat_id] = self.current
+            self.subscribers[chat_id] = digest(self.current)
             self.save()
 
     def check(self) -> None:
@@ -212,8 +218,9 @@ class Bot:
             log.info("Schedule read: %s", schedule.replace("\n\n", " | "))
         self.current = schedule
         # Failed deliveries are retried on the next check.
+        schedule_hash = digest(schedule)
         for chat_id, delivered in list(self.subscribers.items()):
-            if delivered != schedule:
+            if delivered != schedule_hash:
                 self.deliver(chat_id)
 
     def handle(self, update: dict) -> None:
