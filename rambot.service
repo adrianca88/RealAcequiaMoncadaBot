@@ -1,0 +1,19 @@
+[Unit]
+Description=Telegram bot for the Real Acequia de Moncada irrigation schedule
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=rambot
+ExecStart=/usr/bin/python3 /opt/rambot/rambot.py --config /etc/rambot/config.json --state /var/lib/rambot/state.json
+StateDirectory=rambot
+StateDirectoryMode=0700
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+{
+  "telegram_token": "YOUR_TOKEN_HERE",
+  "check_interval_minutes": 30,
+  "url": "https://realacequiamoncada.com/web",
+  "github_url": "https://github.com/adrianca88/RealAcequiaMoncadaBot"
+}
