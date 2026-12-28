@@ -24,6 +24,7 @@ TELEGRAM_API = "https://api.telegram.org"
 MAX_MESSAGE = 4000  # Telegram allows 4096 characters per message
 LONG_POLL_SECONDS = 50
 RETRY_SECONDS = 10
+STOPPED = "stopped"  # state of a known chat that does not want notifications
 
 BUTTON_START = "▶️ Start"
 BUTTON_STOP = "⏹️ Stop"
@@ -40,16 +41,17 @@ COMMANDS = [
 
 WELCOME = """👋 ¡Bienvenido a RealAcequiaMoncadaBot!
 
-Vigilo el turno de riego que publica la Real Acequia de Moncada en su web y te aviso cada vez que cambia.
+Vigilo el turno de riego que publica la Real Acequia de Moncada en su web y te aviso cada vez que cambia."""
+ACTIVATED = """🔔 Avisos activados
 
-✅ Tus avisos están activados. Pulsa Stop cuando quieras dejar de recibirlos."""
+Recibirás un mensaje cada vez que cambie el turno de riego. Pulsa Stop cuando quieras dejar de recibirlos."""
 NO_SCHEDULE = ("⏳ Ahora mismo no tengo el turno de riego porque no he podido leer la web. "
             "Te lo enviaré en cuanto lo consiga.")
 GOODBYE = """🔕 Avisos desactivados
 
 Ya no recibirás mensajes cuando cambie el turno de riego.
 
-Si quieres volver a recibirlos, pulsa Start y te enviaré el turno vigente."""
+Si quieres volver a recibirlos, pulsa Start."""
 
 # OSError covers URLError and timeouts; ValueError covers invalid JSON.
 NETWORK_ERRORS = (OSError, http.client.HTTPException, ValueError)
@@ -151,11 +153,15 @@ class Bot:
         self.github_url = github_url
         self.offset = 0
         self.current: str | None = None  # last schedule read from the website
-        # chat_id -> hash of the last schedule delivered to that chat (None if none yet)
+        # chat_id -> hash of the last schedule delivered to that chat (None if none yet),
+        # or STOPPED. Chats are never removed, so the introduction is shown only once.
         self.subscribers: dict[str, str | None] = {}
         if state_path.exists():
             state = json.loads(state_path.read_text(encoding="utf-8"))
             self.subscribers = state["subscribers"]
+
+    def is_active(self, chat_id: str) -> bool:
+        return self.subscribers.get(chat_id, STOPPED) != STOPPED
 
     def save(self) -> None:
         tmp = self.state_path.with_suffix(".tmp")
@@ -194,8 +200,8 @@ class Bot:
         except TelegramError as error:
             log.warning("Could not send to %s: %s", chat_id, error)
             if error.code == 403 or "chat not found" in error.description:
-                if chat_id in self.subscribers:
-                    del self.subscribers[chat_id]
+                if self.is_active(chat_id):
+                    self.subscribers[chat_id] = STOPPED
                     self.save()
         except NETWORK_ERRORS as error:
             log.warning("Network error sending to %s: %s", chat_id, error)
@@ -220,7 +226,7 @@ class Bot:
         # Failed deliveries are retried on the next check.
         schedule_hash = digest(schedule)
         for chat_id, delivered in list(self.subscribers.items()):
-            if delivered != schedule_hash:
+            if delivered not in (schedule_hash, STOPPED):
                 self.deliver(chat_id)
 
     def handle(self, update: dict) -> None:
@@ -232,23 +238,28 @@ class Bot:
         chat_id = str(message["chat"]["id"])
         command = words[0].split("@")[0].lower()
         if command == "/start":
-            if chat_id not in self.subscribers:
+            first_time = chat_id not in self.subscribers
+            if not self.is_active(chat_id):
                 self.subscribers[chat_id] = None
                 self.save()
                 log.info("Subscribed %s", chat_id)
-            welcome = WELCOME
-            if self.github_url:
-                welcome += f"\n\n💻 Código del proyecto: {self.github_url}"
-            self.send(chat_id, welcome)
-            if chat_id not in self.subscribers:
-                return  # sending failed because the chat is no longer reachable
+            if first_time:
+                welcome = WELCOME
+                if self.github_url:
+                    welcome += f"\n\n💻 Código del proyecto: {self.github_url}"
+                self.send(chat_id, welcome)
+            # Sending deactivates the chat if it is no longer reachable.
+            if self.is_active(chat_id):
+                self.send(chat_id, ACTIVATED)
+            if not self.is_active(chat_id):
+                return
             if self.current:
                 self.deliver(chat_id)
             else:
                 self.send(chat_id, NO_SCHEDULE)
         elif command == "/stop":
-            if chat_id in self.subscribers:
-                del self.subscribers[chat_id]
+            if self.is_active(chat_id):
+                self.subscribers[chat_id] = STOPPED
                 self.save()
                 log.info("Unsubscribed %s", chat_id)
             self.send(chat_id, GOODBYE)

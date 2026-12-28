@@ -74,16 +74,34 @@ class BotTest(unittest.TestCase):
         self.check(self.bot, "A")
         self.bot.github_url = "https://github.com/x/y"
         self.bot.handle(message("/start"))
-        welcome, schedule = self.sent(self.bot)
-        self.assertIn("Bienvenido", welcome)
-        self.assertIn("https://github.com/x/y", welcome)
+        welcome, activated, schedule = self.sent(self.bot)
+        self.assertEqual(activated, rambot.ACTIVATED)
+        self.assertTrue(welcome.startswith(rambot.WELCOME))
+        self.assertTrue(welcome.endswith("https://github.com/x/y"))
         for call in self.bot.api.call_args_list:
             self.assertEqual(call.kwargs["link_preview_options"], {"is_disabled": True})
         self.assertIn("A", schedule)
 
+    def test_introduction_is_sent_only_once(self):
+        self.bot.github_url = "https://github.com/x/y"
+        self.bot.handle(message("/start"))
+        self.assertIn("https://github.com/x/y", self.sent(self.bot)[0])
+        self.bot.handle(message("/stop"))
+        bot = self.new_bot()
+        bot.github_url = "https://github.com/x/y"
+        bot.handle(message("/start"))
+        self.assertEqual(self.sent(bot), [rambot.ACTIVATED, rambot.NO_SCHEDULE])
+
+    def test_old_state_subscribers_do_not_get_introduction(self):
+        self.state.write_text('{"subscribers": {"7": null}}')
+        bot = self.new_bot()
+        bot.github_url = "https://github.com/x/y"
+        bot.handle(message("/start"))
+        self.assertEqual(self.sent(bot), [rambot.ACTIVATED, rambot.NO_SCHEDULE])
+
     def test_start_without_schedule_or_github(self):
         self.bot.handle(message("/start"))
-        self.assertEqual(self.sent(self.bot), [rambot.WELCOME, rambot.NO_SCHEDULE])
+        self.assertEqual(self.sent(self.bot), [rambot.WELCOME, rambot.ACTIVATED, rambot.NO_SCHEDULE])
 
     def test_stop_confirms(self):
         self.bot.handle(message("/stop"))
@@ -94,7 +112,7 @@ class BotTest(unittest.TestCase):
         self.assertIn("7", self.bot.subscribers)
         self.assertEqual(self.bot.api.call_args.kwargs["reply_markup"], rambot.KEYBOARD)
         self.bot.handle(message(rambot.BUTTON_STOP))
-        self.assertEqual(self.bot.subscribers, {})
+        self.assertEqual(self.bot.subscribers, {"7": rambot.STOPPED})
 
     def test_no_buttons_in_groups(self):
         self.bot.handle(message("/start", chat=-7))
@@ -107,11 +125,12 @@ class BotTest(unittest.TestCase):
         self.bot.api.side_effect = None
         self.assertEqual(self.check(self.bot, "A"), 1)
 
-    def test_blocked_user_is_removed(self):
+    def test_blocked_user_is_stopped(self):
         self.bot.handle(message("/start"))
         self.bot.api.side_effect = rambot.TelegramError(403, "blocked")
         self.check(self.bot, "A")
-        self.assertEqual(self.bot.subscribers, {})
+        self.assertEqual(self.bot.subscribers, {"7": rambot.STOPPED})
+        self.assertEqual(self.check(self.bot, "B"), 0)
 
     def test_web_error_does_not_notify(self):
         self.bot.handle(message("/start"))

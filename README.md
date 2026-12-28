@@ -8,7 +8,8 @@ Solo necesita Python 3.8 o superior, sin dependencias.
 > Los horarios válidos son los que publica la comunidad de regantes en
 > [su web](https://realacequiamoncada.com/web#turno).
 
-- `/start`: da la bienvenida, activa los avisos y envía el turno actual.
+- `/start`: activa los avisos, lo confirma y envía el turno actual en otro mensaje.
+  La primera vez envía antes la bienvenida, que explica qué hace el bot.
 - `/stop`: los desactiva y lo confirma con un mensaje.
 
 En chats privados aparecen también como dos botones fijos, «Start» y «Stop», bajo el cuadro de texto.
@@ -33,9 +34,10 @@ Para actualizar el código, vuelve a ejecutar `sudo ./install.sh`: conserva conf
 | `telegram_token` | Token del bot |
 | `check_interval_minutes` | Minutos entre comprobaciones (mínimo 1, por defecto 30) |
 | `url` | Página que se vigila |
-| `github_url` | Enlace al proyecto en la bienvenida; vacío, no se muestra |
+| `github_url` | Enlace al proyecto, al final de la bienvenida (solo la primera vez que se pulsa Start); vacío, no se muestra |
 
-Tras cambiarla hay que reiniciar el servicio. Los suscriptores se guardan en `/var/lib/rambot/state.json`.
+Tras cambiarla hay que reiniciar el servicio. Los chats se guardan en `/var/lib/rambot/state.json`;
+los que pulsan Stop se conservan como `stopped` para no repetirles la presentación.
 
 ## Desarrollo
 
